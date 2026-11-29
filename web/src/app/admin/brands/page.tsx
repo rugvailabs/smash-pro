@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/empty-state";
 import { AdminGate } from "@/components/admin-shell";
 import { AdminHead, AdminTable, tdCls, trCls } from "@/components/admin-ui";
 import { BrandForm } from "@/components/admin-brand-form";
+import { EditBrandButton } from "@/components/admin-brand-actions";
 import { getAdminCounts, getBrandsAdmin } from "@/lib/admin-api";
 
 /* ADM brand master list — the single place a brand name is ever typed.
@@ -46,12 +47,13 @@ async function AdminBrandsContent() {
           {brands.length === 0 ? (
             <EmptyState message="No brands yet." hint="Add the first brand to start assigning it to products." />
           ) : (
-            <AdminTable cols={[{ h: "Brand" }, { h: "Notes" }, { h: "Products", right: true }]} minW={520}>
+            <AdminTable cols={[{ h: "Brand" }, { h: "Notes" }, { h: "Products", right: true }, { h: "Edit" }]} minW={600}>
               {brands.map((b) => (
                 <tr key={b.id} className={trCls}>
                   <td className={`${tdCls} font-semibold text-ink`}>{b.name}</td>
                   <td className={`${tdCls} text-n600`}>{b.notes ?? <span className="text-n400">—</span>}</td>
                   <td className={`${tdCls} num text-right`}>{b.productCount}</td>
+                  <td className={tdCls}><EditBrandButton brand={b} /></td>
                 </tr>
               ))}
             </AdminTable>

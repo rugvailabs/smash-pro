@@ -287,6 +287,46 @@ export async function createBrand(input: { name: string; notes?: string }): Prom
   return { id: row.id };
 }
 
+export async function updateBrand(id: number, patch: { name?: string; notes?: string | null }): Promise<void> {
+  const s = await requireAdmin();
+  const [existing] = await db.select({ id: schema.brands.id }).from(schema.brands).where(eq(schema.brands.id, id));
+  if (!existing) throw new Error("404");
+
+  const set: Partial<typeof schema.brands.$inferInsert> = {};
+  if (patch.name !== undefined) {
+    const name = patch.name.trim();
+    if (!name || name.length > 120) throw new Error("400:A brand name up to 120 characters is required");
+    const [dup] = await db.select({ id: schema.brands.id }).from(schema.brands).where(eq(schema.brands.name, name));
+    if (dup && dup.id !== id) throw new Error("409:A brand with this name already exists");
+    set.name = name;
+  }
+  if (patch.notes !== undefined) {
+    const notes = (patch.notes ?? "").trim();
+    if (notes.length > 300) throw new Error("400:Notes are too long");
+    set.notes = notes || null;
+  }
+  if (Object.keys(set).length === 0) throw new Error("400:Nothing to update");
+
+  await db.update(schema.brands).set(set).where(eq(schema.brands.id, id));
+  await audit(s.userId, "brand.update", "brand", String(id), patch);
+}
+
+/** Permanently deletes a brand — blocked, not silently cascaded, when any
+ *  product still carries it (same reasoning as product delete: reassign
+ *  or deactivate those products first, never leave them pointing at a
+ *  brand that no longer exists). */
+export async function deleteBrand(id: number): Promise<void> {
+  const s = await requireAdmin();
+  const [existing] = await db.select({ id: schema.brands.id, name: schema.brands.name }).from(schema.brands).where(eq(schema.brands.id, id));
+  if (!existing) throw new Error("404");
+  const inUse = await db.select({ sku: schema.products.sku }).from(schema.products).where(eq(schema.products.brandId, id));
+  if (inUse.length > 0) {
+    throw new Error(`400:${inUse.length} product${inUse.length === 1 ? "" : "s"} still use this brand — reassign or delete them first`);
+  }
+  await db.delete(schema.brands).where(eq(schema.brands.id, id));
+  await audit(s.userId, "brand.delete", "brand", String(id), { name: existing.name });
+}
+
 function assertStd(std: number) {
   if (typeof std !== "number" || !Number.isFinite(std) || std < 0.01 || std > 1_000_000) {
     throw new Error("400:Standard price must be between ₹0.01 and ₹10,00,000");
