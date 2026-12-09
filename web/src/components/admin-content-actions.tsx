@@ -26,6 +26,7 @@ export function HeroSlideEditor({
 }: { slide?: AdminHeroSlideRow; nextSortOrder?: number; onDone?: () => void }) {
   const { busy, error, call } = useAdminCall();
   const [form, setForm] = useState<Omit<AdminHeroSlideRow, "id">>(slide ?? emptySlide(nextSortOrder ?? 0));
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   const canSubmit =
@@ -119,11 +120,30 @@ export function HeroSlideEditor({
           <button onClick={() => void submit()} disabled={!canSubmit} className={btnEmber}>
             {busy ? "Saving…" : slide ? "Save changes" : "Add slide"}
           </button>
-          {slide && (
+          {slide && !confirmDelete && (
             <>
-              <button onClick={() => void remove()} disabled={busy} className={btnGhostSm}>Delete</button>
+              <button onClick={() => setConfirmDelete(true)} disabled={busy} className={btnGhostSm}>Delete</button>
               {onDone && <button onClick={onDone} disabled={busy} className={btnGhostSm}>Cancel</button>}
             </>
+          )}
+          {slide && confirmDelete && (
+            <span className="inline-flex items-center gap-2.5 whitespace-nowrap">
+              <span className="text-[13px] font-medium text-bad">Permanently delete this slide?</span>
+              <button
+                onClick={() => void remove()}
+                disabled={busy}
+                className="inline-flex h-8 items-center rounded-[2px] border border-bad bg-chalk px-2.5 text-[12px] font-semibold text-bad hover:bg-bad-t disabled:text-n400"
+              >
+                {busy ? "Deleting…" : "Confirm delete"}
+              </button>
+              <button
+                onClick={() => setConfirmDelete(false)}
+                disabled={busy}
+                className="font-mono text-[10px] uppercase text-n600 hover:text-ink"
+              >
+                keep
+              </button>
+            </span>
           )}
         </div>
         <AuditNote />
