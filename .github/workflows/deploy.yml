@@ -1,0 +1,47 @@
+name: Deploy to droplet
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "web/**"
+      - "deploy/**"
+      - ".github/workflows/deploy.yml"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
+
+      # Mirrors the app source into the droplet's existing /root/smashpro/web
+      # (never touches .env there — that stays droplet-only, never in git).
+      - name: Sync app source
+        run: |
+          rsync -az --delete \
+            --exclude node_modules \
+            --exclude .next \
+            --exclude .env \
+            --exclude .env.local \
+            --exclude .git \
+            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes" \
+            web/ "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/root/smashpro/web/"
+
+      - name: Sync compose/caddy config
+        run: |
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            deploy/docker-compose.yml deploy/Caddyfile \
+            "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/root/smashpro/"
+
+      - name: Rebuild and restart
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
+            "cd /root/smashpro && docker compose up -d --build web caddy && docker image prune -f"
