@@ -49,7 +49,7 @@ jobs:
             --exclude .env \
             --exclude .env.local \
             --exclude .git \
-            -e "ssh -F ~/.ssh/config" \
+            -e "ssh -F $HOME/.ssh/config" \
             web/ droplet:/root/smashpro/web/
 
       - name: Sync compose/caddy config
