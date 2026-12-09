@@ -1,11 +1,10 @@
-import { Pool, neonConfig } from "@neondatabase/serverless";
-import { drizzle } from "drizzle-orm/neon-serverless";
+import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "./schema";
 
-/* Neon Postgres via the serverless driver (ADR-0003). The websocket Pool
-   gives full transaction support; Node ≥22 provides a global WebSocket. */
-
-neonConfig.webSocketConstructor = globalThis.WebSocket;
+/* Standard Postgres via node-postgres (self-hosted container, ADR-0003
+   under revision). Swapped from the Neon serverless driver when moving
+   off Neon — see docs/03-architecture/ADR-0003-database.md. */
 
 const globalForDb = globalThis as unknown as { __psPool?: Pool };
 
