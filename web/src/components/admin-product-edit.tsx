@@ -7,6 +7,7 @@ import { isImgPathPlausible } from "@/components/admin-image-field";
 import { ProductImagesField } from "@/components/admin-product-images-field";
 import { Modal } from "@/components/modal";
 import { resolveToPaise, type PriceMode } from "@/lib/pricing-calc";
+import { normalizeSku } from "@/lib/product-catalog-fields";
 import { inr } from "@/lib/format";
 import type { AdminProductRow } from "@/lib/admin-types";
 
@@ -41,6 +42,7 @@ export function EditProductButton({
   const { busy, error, call, setError } = useAdminCall();
   const [open, setOpen] = useState(false);
 
+  const [sku, setSku] = useState(product.sku);
   const [name, setName] = useState(product.name);
   const [catSlug, setCatSlug] = useState(product.catSlug);
   const [sub, setSub] = useState(product.sub);
@@ -64,6 +66,7 @@ export function EditProductButton({
   const [marginValue, setMarginValue] = useState(product.marginValue !== null ? String(product.marginValue) : "");
 
   const openEdit = () => {
+    setSku(product.sku);
     setName(product.name);
     setCatSlug(product.catSlug);
     setSub(product.sub);
@@ -89,6 +92,10 @@ export function EditProductButton({
   };
   const close = () => setOpen(false);
 
+  const normalizedSku = useMemo(() => {
+    try { return normalizeSku(sku); } catch { return null; }
+  }, [sku]);
+  const skuChanged = normalizedSku !== null && normalizedSku !== product.sku;
   const nameTrimmed = name.trim();
   const subTrimmed = sub.trim();
   const metaTrimmed = meta.trim();
@@ -123,6 +130,7 @@ export function EditProductButton({
   }, [hasDealerPrice, product.purchase, marginMode, marginNum]);
 
   const canSave =
+    normalizedSku !== null &&
     nameTrimmed.length > 0 && subTrimmed.length > 0 && imgValid && stdValid &&
     hsnValid && gstValid && mspValid && marginValid && qtyValid && !busy;
 
@@ -132,6 +140,7 @@ export function EditProductButton({
       await call(`/api/admin/products/${encodeURIComponent(product.sku)}`, {
         method: "PATCH",
         body: {
+          ...(skuChanged ? { sku: normalizedSku } : {}),
           name: nameTrimmed, catSlug, sub: subTrimmed, meta: metaTrimmed,
           brandId: brandId ? Number(brandId) : null,
           img: imgTrimmed || null,
@@ -147,7 +156,7 @@ export function EditProductButton({
           inStock, active, qty: qtyNum,
           ...(hasDealerPrice ? { marginMode, marginValue: marginNum } : {}),
         },
-        done: `${product.sku} updated.`,
+        done: skuChanged ? `${product.sku} renamed to ${normalizedSku}.` : `${product.sku} updated.`,
       })
     ) {
       close();
@@ -166,7 +175,23 @@ export function EditProductButton({
       <Modal open={open} onClose={close} label={`Edit product — ${product.sku}`} maxWidth="820px">
         <div className="rounded-[2px] border border-n200 bg-chalk p-4">
           <p className="mb-1 font-display text-base font-semibold text-ink">Edit product</p>
-          <p className="mb-4 font-mono text-[11px] uppercase tracking-wide text-n600">{product.sku}</p>
+
+          <div className="mb-4 max-w-[220px]">
+            <label className={labelCls} htmlFor="ep-sku">SKU</label>
+            <input
+              id="ep-sku" type="text" value={sku}
+              onChange={(e) => setSku(e.target.value)} className={`${inputCls} font-mono uppercase`}
+            />
+            {normalizedSku === null
+              ? <p className="mt-1 text-xs font-medium text-warn">SKU is required.</p>
+              : skuChanged && (
+                <p className="mt-1 text-xs text-n600">
+                  Will rename to <span className="font-mono font-semibold text-ink">{normalizedSku}</span> on
+                  save — carts, price rules, and purchase orders referencing it move automatically. Past
+                  orders keep showing the old SKU (historical record).
+                </p>
+              )}
+          </div>
 
           <div className="grid gap-3.5 sm:grid-cols-2">
             <div className="sm:col-span-2">

@@ -26,6 +26,7 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
     if (msg === "email-taken") return json({ error: "An account with this email already exists" }, 409);
     if (msg === "cart-empty") return json({ error: "Your order is empty" }, 400);
     if (msg.startsWith("400:")) return json({ error: msg.slice(4) }, 400);
+    if (msg.startsWith("409:")) return json({ error: msg.slice(4) }, 409);
     if (msg.startsWith("500:")) {
       console.error("[api]", e);
       return json({ error: msg.slice(4) }, 500);

@@ -522,6 +522,7 @@ export async function createProduct(input: {
 export async function updateProduct(
   sku: string,
   patch: {
+    sku?: string;
     active?: boolean; std?: number; img?: string | null; gallery?: string[] | null;
     hsn?: string | null; gstPercent?: number | null;
     supplierCode?: string | null; msp?: number | null;
@@ -533,6 +534,7 @@ export async function updateProduct(
 ) {
   const s = await requireAdmin();
   const nothing =
+    patch.sku === undefined &&
     patch.active === undefined && patch.std === undefined && patch.img === undefined &&
     patch.gallery === undefined &&
     patch.hsn === undefined && patch.gstPercent === undefined &&
@@ -545,6 +547,50 @@ export async function updateProduct(
   if (nothing) throw new Error("400:Nothing to update");
   const [p] = await db.select().from(schema.products).where(eq(schema.products.sku, sku));
   if (!p) throw new Error("404");
+
+  /* SKU rename (ADR-0015 follow-up): the SKU is the products primary key,
+     so changing it can't be a plain column UPDATE — cartLines/priceRules/
+     purchaseOrders hold live FK references to it and Postgres enforces
+     those with ON UPDATE NO ACTION (the schema never declared otherwise),
+     so an in-place rename of a referenced row fails mid-statement. Instead:
+     insert a new row under the new SKU, repoint every referencing table at
+     it, then delete the old row — all in one transaction, so the FK
+     constraints are satisfied at every step and nothing is ever left
+     half-migrated. orderLines.sku is deliberately NOT touched — like its
+     sibling `name` column, it's an immutable snapshot of what was actually
+     ordered, not a live reference (see schema.ts). */
+  let targetSku = sku;
+  if (patch.sku !== undefined) {
+    const newSku = normalizeSku(patch.sku);
+    if (newSku !== sku) {
+      const [clash] = await db
+        .select({ sku: schema.products.sku })
+        .from(schema.products)
+        .where(eq(schema.products.sku, newSku));
+      if (clash) throw new Error("409:A product with that SKU already exists");
+      await db.transaction(async (tx) => {
+        const { sku: _old, ...rest } = p;
+        await tx.insert(schema.products).values({ ...rest, sku: newSku });
+
+        const lines = await tx
+          .select({ id: schema.cartLines.id, key: schema.cartLines.key })
+          .from(schema.cartLines)
+          .where(eq(schema.cartLines.sku, sku));
+        for (const line of lines) {
+          const newKey = line.key === sku ? newSku
+            : line.key.startsWith(`${sku}|`) ? `${newSku}${line.key.slice(sku.length)}`
+            : line.key;
+          await tx.update(schema.cartLines).set({ sku: newSku, key: newKey }).where(eq(schema.cartLines.id, line.id));
+        }
+
+        await tx.update(schema.priceRules).set({ sku: newSku }).where(eq(schema.priceRules.sku, sku));
+        await tx.update(schema.purchaseOrders).set({ sku: newSku }).where(eq(schema.purchaseOrders.sku, sku));
+        await tx.delete(schema.products).where(eq(schema.products.sku, sku));
+      });
+      targetSku = newSku;
+      await audit(s.userId, "product.rename_sku", "product", newSku, { from: sku, to: newSku });
+    }
+  }
   const set: {
     active?: boolean; stdPaise?: number; img?: string | null; gallery?: string[] | null;
     hsn?: string | null; gstPercent?: number | null;
@@ -640,8 +686,10 @@ export async function updateProduct(
     }
     set.brandId = patch.brandId;
   }
-  await db.update(schema.products).set(set).where(eq(schema.products.sku, sku));
-  await audit(s.userId, "product.update", "product", sku, patch);
+  if (Object.keys(set).length > 0) {
+    await db.update(schema.products).set(set).where(eq(schema.products.sku, targetSku));
+    await audit(s.userId, "product.update", "product", targetSku, patch);
+  }
 }
 
 /* ---------- bulk catalogue import (ADR-0017, supplier stock sheets) ---------- */

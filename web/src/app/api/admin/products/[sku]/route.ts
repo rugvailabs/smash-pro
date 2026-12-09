@@ -6,6 +6,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ sku: string }
   return handle(async () => {
     const { sku } = await ctx.params;
     const body = (await req.json()) as {
+      sku?: string;
       active?: boolean; std?: number; img?: string | null; gallery?: string[] | null;
       hsn?: string | null; gstPercent?: number | null;
       supplierCode?: string | null; msp?: number | null;
@@ -15,6 +16,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ sku: string }
       marginMode?: PriceMode; marginValue?: number;
     };
     await updateProduct(decodeURIComponent(sku).toUpperCase(), {
+      sku: body.sku,
       active: body.active, std: body.std, img: body.img, gallery: body.gallery,
       hsn: body.hsn, gstPercent: body.gstPercent,
       supplierCode: body.supplierCode, msp: body.msp,
